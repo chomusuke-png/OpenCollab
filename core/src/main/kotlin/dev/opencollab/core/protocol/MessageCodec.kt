@@ -111,6 +111,7 @@ object MessageCodec {
                 check(m.token.length in 1..256, "Invalid token")
                 m.resumeKey?.let { check(it.length <= MAX_ID, "Invalid resume key") }
                 m.clientId?.let(::id)
+                m.commitEmail?.let { check(dev.opencollab.core.session.CoAuthor.isValidEmail(it), "Invalid commit email") }
                 features(m.features)
             }
             is Message.SetRole -> id(m.participantId)

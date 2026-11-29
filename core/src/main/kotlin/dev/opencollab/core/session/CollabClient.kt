@@ -110,6 +110,8 @@ class CollabClient(
     private val features: List<String> = Features.ALL,
     /** This IDE installation's id ([Message.Hello.clientId]); null sends none. */
     private val clientId: String? = null,
+    /** Email for the host's `Co-authored-by` trailers ([Message.Hello.commitEmail]); null sends none. */
+    private val commitEmail: String? = null,
 ) : AutoCloseable {
     private val inbound = SerialExecutor("opencollab-client")
     private val requestCounter = AtomicLong()
@@ -380,7 +382,7 @@ class CollabClient(
             override fun onMessage(text: String) = inbound.execute { if (connection === conn) receive(text) }
             override fun onClosed(reason: String) = inbound.execute { if (connection === conn) onConnectionLost(reason) }
         })
-        conn.send(MessageCodec.encode(Message.Hello(PROTOCOL_VERSION, displayName, token, resumeKey, features = features, clientId = clientId)))
+        conn.send(MessageCodec.encode(Message.Hello(PROTOCOL_VERSION, displayName, token, resumeKey, features = features, clientId = clientId, commitEmail = commitEmail)))
     }
 
     private fun onConnectionLost(reason: String) {

@@ -20,6 +20,8 @@ import dev.opencollab.core.files.SharingRules
 class OpenCollabSettings : PersistentStateComponent<OpenCollabSettings.State> {
     class State {
         var displayName: String = System.getProperty("user.name") ?: "Developer"
+        /** As a guest: email for the host's `Co-authored-by` trailers; empty = not credited. */
+        var commitEmail: String = ""
         var enableDirect: Boolean = true
         var bindAddress: String = "0.0.0.0"
         var port: Int = 47800
@@ -56,6 +58,8 @@ class OpenCollabSettings : PersistentStateComponent<OpenCollabSettings.State> {
         var shareIdeState: Boolean = true
         /** While hosting, editors may ask to run terminal commands here (each one needs the host's approval). */
         var allowCommandRequests: Boolean = true
+        /** While hosting, offer to add the guests who edited the committed files as co-authors. */
+        var creditCoAuthors: Boolean = true
         /** While hosting, ask before anyone with an invitation joins. */
         var approveJoins: Boolean = true
         /** Invitations stop working after this many minutes; 0 = when the session ends. */

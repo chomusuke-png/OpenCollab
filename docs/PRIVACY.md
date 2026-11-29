@@ -20,6 +20,7 @@ else, and we run no service that receives your data.
 | Data | Sent to | When |
 |---|---|---|
 | The shared project's files and edits, cursor positions and selections, chat messages, your display name, and, if the host shares them, run, build and test output, debugger state, breakpoints, version control status and code style | The people in your session (the host and the guests the host lets in) | Only while you host or join a session. Everything is encrypted with TLS; through a relay it stays end-to-end encrypted between host and guest |
+| Your email for commit credit, if you enter one (*Email for commit credit*, empty by default) | Only the host of a session you join, never the other guests. The host's commits then name you as co-author with it, so it becomes part of the project's history wherever the host pushes it | When you join a session |
 | Your IP address | The host of a session you join (shown to the host partly hidden when you ask to join), the guests of a session you host (in the invitation), and the relay server if one is used | Only while you host or join a session |
 | Connection metadata (IP addresses, connection times, a random room identifier). The relay never sees the contents, which are end-to-end encrypted | The relay server configured in *Settings \| Tools \| OpenCollab \| Relay*. The relay is software you or your team run; we do not run a public relay | Only while a session uses that relay |
 | A request for this computer's public IP address (the service sees your public IP) | `https://api.ipify.org`, or the service you enter in *Port Forwarding \| Public IP service* | Only if you turn on manual *Port forwarding* and leave *Public address* empty, or press *Detect* |
@@ -51,6 +52,8 @@ that person's own policies apply.
 ## Your choices
 
 * Port forwarding, automatic port forwarding and the relay are off by default.
+* The email for commit credit is empty by default; leave it empty not to be named in the
+  host's commits, or use a no-reply address such as GitHub's.
 * *Show IP addresses, host names and ports* (off by default) controls whether addresses are shown
   in full on screen.
 * Leaving a session or ending it stops all sharing. Deleting the shared folder removes the copy

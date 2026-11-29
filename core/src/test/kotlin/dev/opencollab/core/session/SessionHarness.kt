@@ -97,7 +97,12 @@ class FakeIde(name: String) : ClientHandler {
     fun text(path: String): String? = onEdt { texts[path] }
 }
 
-class Harness(val hostRoot: Path, rules: SharingRules = SharingRules(), config: HostConfig = HostConfig("demo")) : AutoCloseable {
+class Harness(
+    val hostRoot: Path,
+    rules: SharingRules = SharingRules(),
+    config: HostConfig = HostConfig("demo"),
+    val credits: CommitCredits? = null,
+) : AutoCloseable {
     val scheduler = SystemScheduler()
     val server = InMemoryTransport.Server()
     val hostIde = FakeIde("host")
@@ -137,6 +142,7 @@ class Harness(val hostRoot: Path, rules: SharingRules = SharingRules(), config: 
                 breakpointRequests += listOf(participantId, path, line, add)
             }
         },
+        credits = credits,
     )
 
     init {
@@ -155,6 +161,7 @@ class Harness(val hostRoot: Path, rules: SharingRules = SharingRules(), config: 
         presenceIntervalMillis: Long = 20,
         features: List<String> = dev.opencollab.core.protocol.Features.ALL,
         clientId: String? = null,
+        commitEmail: String? = null,
     ): FakeIde {
         val ide = FakeIde(name)
         val conn = connector ?: server.connector(name) { links += it }
@@ -164,6 +171,7 @@ class Harness(val hostRoot: Path, rules: SharingRules = SharingRules(), config: 
             presenceIntervalMillis = presenceIntervalMillis,
             features = features,
             clientId = clientId,
+            commitEmail = commitEmail,
         )
         clients += ide.client
         ide.client.start()

@@ -14,6 +14,14 @@ without its own section; the section becomes the release notes on GitHub and the
 
 ## [Unreleased]
 
+### Added
+- **Guests are credited in the host's commits:** a guest who enters an *Email for commit
+  credit* in the settings is offered as co-author when the host commits files that guest
+  edited. The commit dialog's *Add OpenCollab co-authors* option adds a `Co-authored-by` line for
+  each of them to the message, where the host sees and can remove them. The email only goes to
+  the host. For commits made in a terminal, *Tools | OpenCollab | Copy Co-Author Lines* copies
+  the lines. See [the user guide](docs/USER_GUIDE.md#working-together).
+
 ## [3.12.0] - 2026-11-23
 
 ### Added

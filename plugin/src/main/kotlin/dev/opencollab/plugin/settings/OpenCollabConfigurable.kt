@@ -73,6 +73,14 @@ class OpenCollabConfigurable : BoundConfigurable(message("configurable.name")) {
                     textField().bindText(s::displayName).columns(COLUMNS_LARGE)
                         .validationOnApply { if (it.text.isBlank() || it.text.trim().length > 64) error(message("settings.display.name.invalid")) else null }
                 }
+                row(message("settings.commit.email")) {
+                    textField().bindText(s::commitEmail).columns(COLUMNS_LARGE)
+                        .comment(message("settings.commit.email.comment"), MAX_LINE_LENGTH_WORD_WRAP)
+                        .validationOnApply {
+                            val email = it.text.trim()
+                            if (email.isNotEmpty() && !dev.opencollab.core.session.CoAuthor.isValidEmail(email)) error(message("settings.commit.email.invalid")) else null
+                        }
+                }
                 row(message("settings.presence.interval")) {
                     spinner(0..1000, 5).bindIntValue(s::presenceIntervalMs)
                         .comment(message("settings.presence.interval.comment"), MAX_LINE_LENGTH_WORD_WRAP)
@@ -96,6 +104,10 @@ class OpenCollabConfigurable : BoundConfigurable(message("configurable.name")) {
                 row {
                     checkBox(message("settings.allow.commands")).bindSelected(s::allowCommandRequests)
                         .comment(message("settings.allow.commands.comment"), MAX_LINE_LENGTH_WORD_WRAP)
+                }
+                row {
+                    checkBox(message("settings.credit.coauthors")).bindSelected(s::creditCoAuthors)
+                        .comment(message("settings.credit.coauthors.comment"), MAX_LINE_LENGTH_WORD_WRAP)
                 }
             }
 

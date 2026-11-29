@@ -43,6 +43,7 @@ debugger stopping) stays in the OpenCollab tool window, as a short message on it
 | Setting | Meaning |
 |---|---|
 | Display name | Shown to the other participants next to your cursor |
+| Email for commit credit | Optional. As a guest, the host's commits can name you as co-author with it (see *Git* below). Only the host receives it; empty, you are not credited |
 | Accept direct connections | The host listens for TLS WebSocket connections |
 | Listen address / Port | Default `0.0.0.0:47800`. Use `127.0.0.1` to test on one machine. Port `0` picks a free port |
 | Advertised hosts | Addresses written into invitations (e.g. a VPN IP or DNS name). Default: all local IPv4 addresses |
@@ -57,6 +58,7 @@ debugger stopping) stays in the OpenCollab tool window, as a short message on it
 | Share run, test and build output with guests | While hosting: guests see your runs, test trees and builds, and editors can ask to run a configuration or a build (default on) |
 | Show guests the debugger, breakpoints, Git branch and changes, and code style | While hosting (default on) |
 | Let editors ask to run terminal commands here | While hosting; each command needs your approval (default on) |
+| Credit guests as co-authors in my commits | While hosting, the commit dialog offers to add the guests who edited the committed files as co-authors (default on) |
 | Ask me before anyone joins | While hosting, each person with an invitation waits until you click *Let in* (default on) |
 | Invitations expire after (minutes) | Default 1440 (24 h); 0 = when the session ends. People already in the session stay |
 | Each invitation lets only one person join | Copy a new invitation per person; a leaked one stops working after its first use (default off) |
@@ -206,7 +208,20 @@ OpenCollab mirror, so it can never overwrite your own data.
   editors can add and remove line breakpoints in shared files and they appear on the host (and
   the host's appear on everyone). Guests never step or resume: the host keeps control.
 * **Git:** the **Host** tab also shows the host's branch and changed files (double-click to open).
-  Commits, branches and pushes stay with the host.
+  Commits, branches and pushes stay with the host. Guests get the project's files but never its
+  `.git` folder, so their copy is not a repository.
+* **Co-authors:** guests' edits land in the host's files, so the host commits them. A guest who
+  enters an *Email for commit credit* in the settings is credited: when the host commits files
+  that guest edited, the commit dialog has the option *Add OpenCollab co-authors: Ana, Luis*,
+  which adds a line like `Co-authored-by: Ana <ana@example.com>` to the message for each of them.
+  The host sees the lines, can edit or remove them, and can untick the option (the IDE remembers
+  that). Once a file is committed, only later edits to it credit anyone. The credits are kept
+  after the session ends, until the files are committed or the project is closed. For commits
+  made in a terminal, *Tools | OpenCollab | Copy Co-Author Lines* copies the lines to paste.
+  GitHub links the commit to a guest's account when the email is one of theirs; to keep an
+  address private, use the GitHub *noreply* email (`12345+name@users.noreply.github.com`, in
+  *Settings | Emails* on GitHub). Both need OpenCollab 3.13.0 or newer; older guests are simply
+  not credited.
 * **Code style:** guests format with the host's code style (also when the host uses an IDE-level
   scheme), so *Reformat Code* gives the same result for everyone. `.editorconfig` and
   `.idea/codeStyles` are shared as project files too.

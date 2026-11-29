@@ -18,6 +18,7 @@
         <notificationGroup id="OpenCollab" displayType="BALLOON" key="notification.group.OpenCollab"/>
         <postStartupActivity implementation="dev.opencollab.plugin.session.PendingJoinActivity"/>
         <postStartupActivity implementation="dev.opencollab.plugin.updates.UpdateRepositoryActivity"/>
+        <checkinHandlerFactory implementation="dev.opencollab.plugin.vcs.CoAuthorCheckinHandlerFactory"/>
         <statusBarWidgetFactory id="OpenCollab.SessionStatus" implementation="dev.opencollab.plugin.ui.SessionStatusWidgetFactory"/>
     </extensions>
 
@@ -29,6 +30,7 @@
             <action id="OpenCollab.Join" class="dev.opencollab.plugin.actions.JoinSessionAction"/>
             <action id="OpenCollab.CopyInvite" class="dev.opencollab.plugin.actions.CopyInviteAction"/>
             <action id="OpenCollab.Leave" class="dev.opencollab.plugin.actions.LeaveSessionAction"/>
+            <action id="OpenCollab.CopyCoAuthors" class="dev.opencollab.plugin.actions.CopyCoAuthorsAction"/>
             <separator/>
             <action id="OpenCollab.CopyDiagnostics" class="dev.opencollab.plugin.actions.CopyDiagnosticsAction"/>
             <action id="OpenCollab.UserGuide" class="dev.opencollab.plugin.actions.UserGuideAction"/>

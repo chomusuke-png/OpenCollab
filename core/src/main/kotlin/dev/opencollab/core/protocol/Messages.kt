@@ -191,6 +191,11 @@ sealed class Message {
          * identity: it is only ever used to restrict, never to grant more than the invitation.
          */
         val clientId: String? = null,
+        /**
+         * The email this participant wants in `Co-authored-by` trailers of the host's commits, if
+         * any. Only the host keeps it; it is never sent to other participants.
+         */
+        val commitEmail: String? = null,
     ) : Message()
 
     @Serializable @SerialName("welcome")

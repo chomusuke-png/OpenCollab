@@ -59,3 +59,22 @@ class CopyDiagnosticsAction : CollabAction() {
     override fun actionPerformed(e: AnActionEvent) { e.project?.let(dev.opencollab.plugin.session.Diagnostics::copy) }
     override fun update(e: AnActionEvent) { e.presentation.isEnabled = e.project != null }
 }
+
+/**
+ * Copies a `Co-authored-by` line for each guest who edited a file not committed since, for commits
+ * made outside the IDE's commit dialog (a terminal, another Git client).
+ */
+class CopyCoAuthorsAction : CollabAction() {
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val authors = e.session()?.commitCredits?.all().orEmpty()
+        val text = if (authors.isEmpty()) {
+            dev.opencollab.plugin.OpenCollabBundle.message("coauthors.copy.none")
+        } else {
+            CopyPasteManager.getInstance().setContents(StringSelection(authors.joinToString("\n") { it.trailer }))
+            dev.opencollab.plugin.OpenCollabBundle.message("coauthors.copy.done", authors.size)
+        }
+        dev.opencollab.plugin.ui.PanelNotice.show(project, com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(text))
+    }
+    override fun update(e: AnActionEvent) { e.presentation.isEnabled = e.project != null }
+}

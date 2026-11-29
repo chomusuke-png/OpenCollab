@@ -168,6 +168,8 @@ class HostSession(
     private val listener: HostSessionListener = object : HostSessionListener {},
     /** Wall clock for chat timestamps ([Scheduler.nowMillis] is monotonic, not a date). */
     private val wallClock: () -> Long = System::currentTimeMillis,
+    /** Records which guest edited which file, for `Co-authored-by` trailers; null records nothing. */
+    private val credits: CommitCredits? = null,
 ) : AutoCloseable {
     private val exec = SerialExecutor(SESSION_THREAD)
     private val io = SerialExecutor("opencollab-host-io")
@@ -191,6 +193,8 @@ class HostSession(
         var pendingJoin: PendingJoin? = null
         /** How this person is recognised if they leave and join again ([remembered]). */
         var identity: List<String> = emptyList()
+        /** [Message.Hello.commitEmail]: never sent to anyone. */
+        var commitEmail: String? = null
         var open = true
         /** Latest position held back by the presence limit, and the timer that relays it. */
         var pendingPresence: Message.Presence? = null
@@ -511,6 +515,7 @@ class HostSession(
             if (known.isNotEmpty()) listener.onLog("${hello.displayName} is back: keeping the role and permissions given earlier")
         }
         peer.identity = identityOf(hello)
+        peer.commitEmail = hello.commitEmail
         peer.info = info
         peer.features = hello.features.toSet() intersect config.features
         peer.send(
@@ -784,6 +789,7 @@ class HostSession(
                 throw FileAccessDenied("${mutation.path} is open as a shared document; edit it in the editor")
             }
             files.perform(mutation)
+            if (mutation.kind == FileOpKind.RENAME && mutation.newPath != null) credits?.renamed(mutation.path, mutation.newPath)
             recordGuestChange(peer, mutation.path, mutation.newPath)
             invalidateDocuments(mutation)
             publishFileEvent(peer, mutation)
@@ -1136,8 +1142,10 @@ class HostSession(
     private fun recordGuestChange(peer: Peer, vararg paths: String?) {
         if (peer.role == Role.HOST) return
         val name = peer.info?.displayName ?: return
+        val coAuthor = peer.commitEmail?.let { CoAuthor(name, it) }
         for (path in paths) {
             if (path == null) continue
+            coAuthor?.let { credits?.record(path, it) }
             val by = guestChanges.remove(path) ?: LinkedHashSet()
             by += name
             guestChanges[path] = by // most recent last

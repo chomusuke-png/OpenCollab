@@ -72,6 +72,19 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 @Service(Service.Level.PROJECT)
 class CollabSessionService(private val project: Project) : Disposable {
+    /**
+     * Guests (with an email) who edited each file since it was committed; kept after the session
+     * ends, until the files are committed or the project closes. See [dev.opencollab.plugin.vcs.CoAuthorCheckinHandlerFactory].
+     */
+    val commitCredits = dev.opencollab.core.session.CommitCredits()
+
+    /** [path] relative to the project folder (as [commitCredits] keys it), or null outside it. */
+    fun projectRelative(path: Path): String? = try {
+        dev.opencollab.core.files.SafePath.relativize(projectRoot(), path)
+    } catch (e: Exception) {
+        null
+    }
+
     sealed interface Mode {
         data object Idle : Mode
         data object Starting : Mode
@@ -543,7 +556,7 @@ class CollabSessionService(private val project: Project) : Disposable {
                 fire()
                 joinPrompts.remove(requestId)?.let { ApplicationManager.getApplication().invokeLater({ it.expire() }, ModalityState.any()) }
             }
-        })
+        }, credits = commitCredits.takeIf { s.creditCoAuthors })
 
         val transports = mutableListOf<HostTransport>()
         startingTransports = transports
@@ -758,6 +771,7 @@ class CollabSessionService(private val project: Project) : Disposable {
             // that the host is considered gone and the guest leaves automatically.
             mirror, ReconnectPolicy(maxAttempts = 8), presenceIntervalMillis = settings.presenceIntervalMs.toLong(),
             clientId = OpenCollabSettings.getInstance().clientId(),
+            commitEmail = settings.commitEmail.trim().takeIf { dev.opencollab.core.session.CoAuthor.isValidEmail(it) },
         )
         bridge.client = client
         bridge.install()

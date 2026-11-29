@@ -178,6 +178,10 @@ OpenCollab mirror, so it can never overwrite your own data.
   once the text it follows has been sent, so it never jumps ahead (e.g. to the next line). Every
   keystroke is sent the moment it is typed (without waiting for the host to confirm the previous
   one), so the others see your text appear letter by letter.
+* **Who is where:** the *Project* tree shows the others' names, in their caret color, next to
+  the file each one has open in front of them (`Main.kt  ● Ana, ● Luis`), and a dot per person
+  next to the folders that hold those files, so a collapsed folder still tells; hover the dots
+  for the names. Your own name is not shown.
 * **Follow:** hover a participant and click the eye icon (or double-click them, or right-click >
   *Follow*). Your editor then keeps showing their file and caret; "Following …" appears above the
   list. Clicking or typing in an editor, *Stop following*, or that person leaving ends it.

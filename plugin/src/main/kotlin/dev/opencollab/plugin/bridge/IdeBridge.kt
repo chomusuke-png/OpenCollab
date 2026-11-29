@@ -112,6 +112,9 @@ class IdeBridge(
     private val suppressedPaths = ConcurrentHashMap<String, Long>()
     private val participants = ConcurrentHashMap<String, ParticipantInfo>()
     private val renderer = PresenceRenderer(project)
+    /** The shared file each other participant has in front of them, by participant id (for the project tree). */
+    private val fileOfParticipant = ConcurrentHashMap<String, String>()
+    @Volatile private var treeRefreshPending = false
     /** Each shared document's undo and redo of this participant's own edits (EDT). */
     private val undoHistories = HashMap<String, UndoHistory>()
     /** Set while [undoOwn] changes a document: that change is not a new edit to record. */
@@ -148,9 +151,11 @@ class IdeBridge(
 
     override fun dispose() {
         disposed = true
+        fileOfParticipant.clear()
         ApplicationManager.getApplication().invokeLater({
             renderer.clearAll()
             setAllReadOnly(false)
+            if (!project.isDisposed) com.intellij.ide.projectView.ProjectView.getInstance(project).refresh()
         }, ModalityState.any())
     }
 
@@ -224,6 +229,8 @@ class IdeBridge(
     override fun onParticipantsChanged(participants: List<ParticipantInfo>) {
         this.participants.clear()
         participants.forEach { this.participants[it.id] = it }
+        fileOfParticipant.keys.retainAll(this.participants.keys)
+        refreshProjectTree() // names and colors may have changed
         listener.onParticipantsChanged(participants)
     }
 
@@ -353,14 +360,43 @@ class IdeBridge(
         val who = participants[presence.participantId]
         renderer.update(presence, who?.displayName ?: "?", who?.colorIndex ?: 0, ::documentOf)
         if (presence.participantId == followingId) jumpTo(presence.participantId)
+        val path = presence.path?.takeIf { presence.participantId != client.participantId }
+        val before = if (path == null) fileOfParticipant.remove(presence.participantId) else fileOfParticipant.put(presence.participantId, path)
+        if (before != path) refreshProjectTree()
     }
 
     override fun onParticipantLeft(participantId: String) {
         renderer.remove(participantId)
+        if (fileOfParticipant.remove(participantId) != null) refreshProjectTree()
         if (participantId == followingId) stopFollowing()
     }
 
     fun presenceOf(participantId: String) = renderer.presenceOf(participantId)
+
+    // ---- Who is where, for the project tree (any thread) ------------------------------
+
+    /** The other participants who have the shared file [path] in front of them. */
+    fun participantsIn(path: String): List<ParticipantInfo> =
+        fileOfParticipant.entries.filter { it.value == path }.mapNotNull { participants[it.key] }.sortedBy { it.displayName.lowercase() }
+
+    /** The other participants who are in a file inside the folder [path] ("" is the project folder). */
+    fun participantsUnder(path: String): List<ParticipantInfo> {
+        val prefix = if (path.isEmpty()) "" else "$path/"
+        return fileOfParticipant.entries.filter { it.value.startsWith(prefix) }.mapNotNull { participants[it.key] }
+            .distinctBy { it.id }.sortedBy { it.displayName.lowercase() }
+    }
+
+    /** Redraws the project tree's names once, shortly after a burst of changes. */
+    private fun refreshProjectTree() {
+        if (treeRefreshPending || project.isDisposed) return
+        treeRefreshPending = true
+        com.intellij.util.concurrency.AppExecutorUtil.getAppScheduledExecutorService().schedule({
+            ApplicationManager.getApplication().invokeLater({
+                treeRefreshPending = false
+                if (!project.isDisposed) com.intellij.ide.projectView.ProjectView.getInstance(project).refresh()
+            }, ModalityState.any())
+        }, TREE_REFRESH_DELAY_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
 
     // ---- Following (EDT) ---------------------------------------------------------------
 
@@ -662,6 +698,8 @@ class IdeBridge(
     }
 
     companion object {
+        private const val TREE_REFRESH_DELAY_MS = 200L
+
         /** Edits typed this close together undo as one step. */
         private const val TYPING_MERGE_MILLIS = 1_500L
 

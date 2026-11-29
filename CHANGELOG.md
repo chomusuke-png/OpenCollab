@@ -21,6 +21,8 @@ without its own section; the section becomes the release notes on GitHub and the
   each of them to the message, where the host sees and can remove them. The email only goes to
   the host. For commits made in a terminal, *Tools | OpenCollab | Copy Co-Author Lines* copies
   the lines. See [the user guide](docs/USER_GUIDE.md#working-together).
+- **Who is where, in the project tree:** the others' names, in their color, appear next to the
+  file each one has in front of them, and folders holding those files show a dot per person.
 
 ### Fixed
 - **Undo in a shared file reverts only your own edits.** *Undo* (Ctrl+Z) could revert what

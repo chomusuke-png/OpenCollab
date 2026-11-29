@@ -167,6 +167,11 @@ OpenCollab mirror, so it can never overwrite your own data.
 * **Editing:** open any shared file and type. Concurrent edits are merged by the host; everybody
   converges to the same text. Unsaved changes are shared live; saving on the host saves the
   document for all participants.
+* **Undo and redo:** in a shared file, *Undo* (Ctrl+Z / ⌘Z) and *Redo* revert only **your own**
+  edits, step by step, and leave what the others wrote where it is, even when they typed after
+  you or around your text. The undo is shared like any edit. Edits you made before the session
+  started cannot be undone in that file while the session runs (a hint says so); outside
+  shared files, and after the session, *Undo* works as usual.
 * **Cursors and selections:** other participants' carets appear in their color, their
   selections as a translucent highlight. The name tag above a caret shows for three seconds after
   that person moves or types, then fades so it does not cover your code. A caret is only sent
@@ -287,8 +292,6 @@ Rules are applied when the session starts.
 
 ## Limitations
 
-* Undo: remote edits are applied as undo-transparent actions; *Undo* in your editor may also
-  revert a nearby remote change.
 * Code intelligence on guests depends on their local SDK/JDK configuration: the project files
   (including shared `.idea` files) arrive, but SDKs, Gradle/Maven sync and build output are
   local to each IDE.

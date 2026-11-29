@@ -4,6 +4,10 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.command.CommandProcessor
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.command.undo.DocumentReferenceManager
+import com.intellij.openapi.command.undo.UndoManager
+import com.intellij.openapi.command.undo.UndoUtil
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.Editor
@@ -40,6 +44,7 @@ import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent
 import dev.opencollab.core.files.SafePath
 import dev.opencollab.core.ot.TextOperation
+import dev.opencollab.core.ot.UndoHistory
 import dev.opencollab.core.protocol.ChatEntry
 import dev.opencollab.core.protocol.FileMutation
 import dev.opencollab.core.protocol.FileOpKind
@@ -107,6 +112,13 @@ class IdeBridge(
     private val suppressedPaths = ConcurrentHashMap<String, Long>()
     private val participants = ConcurrentHashMap<String, ParticipantInfo>()
     private val renderer = PresenceRenderer(project)
+    /** Each shared document's undo and redo of this participant's own edits (EDT). */
+    private val undoHistories = HashMap<String, UndoHistory>()
+    /** Set while [undoOwn] changes a document: that change is not a new edit to record. */
+    private var applyingOwnUndo = false
+    /** The latest recorded edit, to merge typing into one undo step. */
+    private var lastEdit: RecordedEdit? = null
+    private class RecordedEdit(val path: String, val command: Any?, val typing: Boolean, val end: Int, val atMillis: Long)
     @Volatile private var installed = false
     @Volatile private var disposed = false
 
@@ -238,6 +250,7 @@ class IdeBridge(
             // Local document diverged from what the OT client believes (should not happen):
             // re-register it and let the server state win via the rebase path.
             log.warn("OpenCollab: document $path length ${document.textLength} != ${op.baseLength}; resynchronising")
+            undoHistories.remove(path)
             client.closeDocument(path)
             client.openDocument(path, document.text)
             return
@@ -248,13 +261,81 @@ class IdeBridge(
                     val wasReadOnly = !document.isWritable
                     if (wasReadOnly) document.setReadOnly(false)
                     try {
-                        applyOperation(document, op)
+                        // Not in the IDE's undo history: Ctrl+Z must never revert someone else's edit.
+                        UndoUtil.disableUndoIn(document) { applyOperation(document, op) }
                     } finally {
                         if (wasReadOnly) document.setReadOnly(true)
                     }
                 }
             }
         }
+        blockIdeUndo(document)
+        undoHistories[path]?.remote(op)
+    }
+
+    /**
+     * The IDE's own undo history no longer matches [document] (it changed without being recorded):
+     * a barrier stops the IDE from undoing older steps at the wrong place. [undoOwn] undoes instead.
+     */
+    private fun blockIdeUndo(document: Document) {
+        if (project.isDisposed) return
+        UndoManager.getInstance(project).nonundoableActionPerformed(DocumentReferenceManager.getInstance().create(document), false)
+    }
+
+    // ---- Undo and redo of one's own edits (EDT) -----------------------------------------
+
+    /** Whether [undoOwn] handles undo in [document]: a document shared in this session. */
+    fun handlesUndo(document: Document): Boolean {
+        val path = pathOf(document) ?: return false
+        return client.isDocumentOpen(path)
+    }
+
+    fun canUndoOwn(document: Document, redo: Boolean): Boolean {
+        val history = pathOf(document)?.let { undoHistories[it] } ?: return false
+        return if (redo) history.canRedo else history.canUndo
+    }
+
+    /**
+     * Undoes (or redoes) this participant's latest step in [document], leaving everybody else's
+     * edits as they are, and sends that change like any edit. Returns the offset where the text
+     * changed, or null when there was nothing to undo.
+     */
+    fun undoOwn(document: Document, redo: Boolean): Int? {
+        val path = pathOf(document) ?: return null
+        if (!client.isDocumentOpen(path) || !document.isWritable) return null
+        val history = undoHistories[path] ?: return null
+        val op = (if (redo) history.redo(document.text) else history.undo(document.text)) ?: return null
+        val name = OpenCollabBundle.message(if (redo) "undo.command.redo" else "undo.command.undo")
+        applyingOwnUndo = true
+        try {
+            WriteCommandAction.runWriteCommandAction(project, name, null, {
+                UndoUtil.disableUndoIn(document) { applyOperation(document, op) }
+            })
+        } finally {
+            applyingOwnUndo = false
+        }
+        lastEdit = null
+        blockIdeUndo(document)
+        return firstChange(op)
+    }
+
+    private fun recordOwnEdit(path: String, event: DocumentEvent, newLength: Int) {
+        val oldLength = newLength - event.newLength + event.oldLength
+        val inverse = TextOperation.replace(newLength, event.offset, event.newLength, event.oldFragment.toString())
+        if (inverse.baseLength != newLength || oldLength < 0) return
+        val now = System.currentTimeMillis()
+        val command = CommandProcessor.getInstance().currentCommand
+        val inserted = event.newFragment
+        val typing = (event.oldLength == 0 && inserted.length == 1 && !inserted[0].isWhitespace()) ||
+            (event.newLength == 0 && event.oldLength == 1)
+        val end = if (event.newLength > 0) event.offset + event.newLength else event.offset
+        val last = lastEdit
+        val merge = last != null && last.path == path && (
+            (command != null && command === last.command) ||
+                (typing && last.typing && now - last.atMillis < TYPING_MERGE_MILLIS && (event.offset == last.end || end == last.end - 1))
+            )
+        undoHistories.getOrPut(path) { UndoHistory() }.recordLocal(inverse, merge, now)
+        lastEdit = RecordedEdit(path, command, typing, end, now)
     }
 
     override fun onDocumentSaved(path: String) {
@@ -264,6 +345,7 @@ class IdeBridge(
     }
 
     override fun onDocumentUnavailable(path: String, reason: String) {
+        undoHistories.remove(path)
         listener.onLog(OpenCollabBundle.message("bridge.doc.unavailable", path, reason))
     }
 
@@ -399,6 +481,7 @@ class IdeBridge(
             val oldLength = newLength - event.newLength + event.oldLength
             val op = TextOperation.replace(oldLength, event.offset, event.oldLength, event.newFragment.toString())
             client.localEdit(path, op)
+            if (!applyingOwnUndo && client.role.canEdit) recordOwnEdit(path, event, newLength)
         }
     }
 
@@ -579,6 +662,15 @@ class IdeBridge(
     }
 
     companion object {
+        /** Edits typed this close together undo as one step. */
+        private const val TYPING_MERGE_MILLIS = 1_500L
+
+        /** Where [op] first changes the text. */
+        fun firstChange(op: TextOperation): Int {
+            val first = op.toWire().firstOrNull()
+            return if (first is Int && first > 0) first else 0
+        }
+
         /** Applies [op] to [document]; caller holds the write lock. */
         fun applyOperation(document: Document, op: TextOperation) {
             var position = 0

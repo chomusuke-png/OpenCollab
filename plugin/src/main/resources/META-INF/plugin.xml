@@ -18,12 +18,16 @@
         <notificationGroup id="OpenCollab" displayType="BALLOON" key="notification.group.OpenCollab"/>
         <postStartupActivity implementation="dev.opencollab.plugin.session.PendingJoinActivity"/>
         <postStartupActivity implementation="dev.opencollab.plugin.updates.UpdateRepositoryActivity"/>
+        <actionPromoter implementation="dev.opencollab.plugin.actions.SharedUndoPromoter"/>
         <checkinHandlerFactory implementation="dev.opencollab.plugin.vcs.CoAuthorCheckinHandlerFactory"/>
         <statusBarWidgetFactory id="OpenCollab.SessionStatus" implementation="dev.opencollab.plugin.ui.SessionStatusWidgetFactory"/>
     </extensions>
 
     <!-- Texts come from action.<id>.text / action.<id>.description in the bundle. -->
     <actions>
+        <!-- Ctrl+Z / Ctrl+Shift+Z in shared documents: only one's own edits (see SharedUndo.kt). -->
+        <action id="OpenCollab.Undo" class="dev.opencollab.plugin.actions.SharedUndo" use-shortcut-of="$Undo"/>
+        <action id="OpenCollab.Redo" class="dev.opencollab.plugin.actions.SharedRedo" use-shortcut-of="$Redo"/>
         <group id="OpenCollab.Menu" popup="true">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
             <action id="OpenCollab.StartHosting" class="dev.opencollab.plugin.actions.StartHostingAction"/>

@@ -22,6 +22,12 @@ without its own section; the section becomes the release notes on GitHub and the
   the host. For commits made in a terminal, *Tools | OpenCollab | Copy Co-Author Lines* copies
   the lines. See [the user guide](docs/USER_GUIDE.md#working-together).
 
+### Fixed
+- **Undo in a shared file reverts only your own edits.** *Undo* (Ctrl+Z) could revert what
+  someone else had just typed, alone or together with your own change, and that undo reached
+  everybody. Now *Undo* and *Redo* in shared files only take back your own edits, step by step,
+  and keep the others' text, also when they typed after you.
+
 ## [3.12.0] - 2026-11-23
 
 ### Added

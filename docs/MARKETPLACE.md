@@ -50,7 +50,7 @@ GitHub build added it. *Copy Diagnostics* names the build ("JetBrains Marketplac
 2. Build and sign: `./gradlew :plugin:signPlugin -Pmarketplace`. The signed ZIP is
    `plugin/build/distributions/OpenCollab-<version>-signed.zip`.
 3. On the Marketplace: *your profile → Upload plugin*. Choose the vendor, the signed ZIP and:
-   * **License:** the end-user license agreement, [LICENSE.MD](../LICENSE.MD) (by link if the
+   * **License:** the end-user license agreement, [LICENSE.md](../LICENSE.md) (by link if the
      repository is public, otherwise paste its text where the form allows it).
    * **Privacy policy:** [docs/PRIVACY.md](PRIVACY.md). JetBrains requires one when personal data
      is handled; IP addresses are personal data.

@@ -21,6 +21,8 @@ other's cursors and selections, and navigate the project in their own IDE.
   (frames and variables), shared breakpoints, the Git branch and changed files, and the code
   style. Editors can ask the host to run a configuration, a build or a terminal command; the
   host approves each request.
+* Shared ports: the host shares a program listening on its computer (a web server, an API) and
+  editors open it on their own `localhost`, through the session's encrypted connection.
 
 | Document | Contents |
 |---|---|

@@ -23,6 +23,13 @@ without its own section; the section becomes the release notes on GitHub and the
   the lines. See [the user guide](docs/USER_GUIDE.md#working-together).
 - **Who is where, in the project tree:** the others' names, in their color, appear next to the
   file each one has in front of them, and folders holding those files show a dot per person.
+- **Shared ports:** the host can share a program that listens on a port of its computer — the
+  web server on `localhost:8080`, an API — from the new **Ports** tab of the tool window, and
+  editors open it on their own computer as if it ran there (the same `localhost:8080` when that
+  port is free), with a link to open it in the browser. It travels inside the session's
+  encrypted connection; only the ports the host picks are reachable, and only from the editors'
+  own computers. See [the user guide](docs/USER_GUIDE.md#working-together) and
+  [the security notes](docs/SECURITY.md#shared-ports).
 
 ### Fixed
 - **Undo in a shared file reverts only your own edits.** *Undo* (Ctrl+Z) could revert what

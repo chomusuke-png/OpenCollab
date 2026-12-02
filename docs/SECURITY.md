@@ -77,8 +77,29 @@ sharing on (both default), guests also receive:
 * **Code style** settings.
 
 Not shared, by design: the host's own Terminal tool window, a shell for guests, debugger
-control, version control actions, servers and ports. A guest must never obtain a shell or
-arbitrary filesystem access on the host; single commands run only after the host's approval.
+control and version control actions. A guest must never obtain a shell or arbitrary filesystem
+access on the host; single commands run only after the host's approval.
+
+## Shared ports
+
+Nothing of the host's network is reachable by default. The host chooses each port to share in
+the **Ports** tab, and can stop sharing it at any time (its open connections close at once).
+
+* The host's IDE connects only to the **shared port numbers**, and only on its **loopback
+  interface** (`127.0.0.1` / `::1`): a guest cannot ask for another port or another computer of
+  the host's network. Requests for anything else are refused and nothing is connected.
+* Only **editors** may connect; viewers are refused by the host, whatever their client sends.
+  Becoming a viewer closes their connections.
+* Guests listen on **their own loopback interface only**, so other computers on the guest's
+  network cannot use the tunnel. Programs on the guest's computer can, like any `localhost`
+  service.
+* Traffic travels inside the session's end-to-end TLS connection, also through the relay.
+* Limits: 32 shared ports, 64 open connections per guest, 512 KiB in flight per connection
+  (a peer that sends more has the connection closed), and the session's message rate limit.
+* **What a shared program allows, editors can do.** A web application may let them change data,
+  an admin console may run code: share only programs you would let your editors use, and prefer
+  development data. The program sees connections as coming from `localhost`, so anything it
+  trusts `localhost` for (admin pages, unauthenticated debug endpoints) is open to editors too.
 
 ## Known limitations
 

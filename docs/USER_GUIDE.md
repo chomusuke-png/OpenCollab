@@ -211,6 +211,20 @@ OpenCollab mirror, so it can never overwrite your own data.
   the exact command and must allow each one (there is no "allow for this session" for
   commands); it then runs in a Run tab on the host, which the host can stop, and its output is
   shared like any run. The host can turn this off in *Settings | Tools | OpenCollab | Session*.
+* **Shared ports:** when the host runs a program that listens on a port of its computer — a web
+  server on `localhost:8080`, an API, a database console — editors can use it as if it ran on
+  their own computer. In the **Ports** tab at the bottom of the tool window the host clicks
+  *Share a port…*, enters the port and an optional name (`web`), and can *Stop sharing* it at
+  any time. Each editor gets a message with a link to open it, and the **Ports** tab lists where
+  it is on their computer: the same `localhost:8080` when that port is free there, otherwise
+  another one, which the tab shows (`localhost:52144 (host: 8080)`). Double-click opens it in
+  the browser; *Copy address* copies `http://localhost:…/`. Everything goes through the
+  session's encrypted connection (also through the relay); nothing else of the host's computer
+  is reachable, only the ports it shares, and only on the guest's own computer (`localhost`),
+  never from other computers on the guest's network. Viewers do not get the ports. If nothing
+  answers (the host's program is not running), the editor is told so. A guest can turn this off
+  in *Settings | Tools | OpenCollab | Session* (*Open the ports the host shares on this
+  computer*). Shared ports need OpenCollab 3.13.0 or newer on both sides.
 * **Debugger:** when the host's debugger stops, guests get a message on the OpenCollab tool window and the line is
   highlighted in their editor. The **Host** tab at the bottom of the tool window shows the
   frames (double-click to open) and the variables of the selected frame. Breakpoints are shared:

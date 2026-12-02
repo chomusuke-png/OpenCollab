@@ -89,6 +89,10 @@ interface BridgeListener {
     fun onRunResponse(response: Message.RunResponse) {}
     /** The host IDE's test events, debugger state, breakpoints, VCS status or code style (I/O thread). */
     fun onHostIdeState(message: Message) {}
+    /** The host's shared ports as opened on this computer (any thread). */
+    fun onForwardedPorts(ports: List<dev.opencollab.core.session.ForwardedPort>) {}
+    /** The host refused a connection to its shared [port] ([dev.opencollab.core.protocol.TunnelRefusal]). */
+    fun onTunnelRefused(port: Int, reason: String) {}
 }
 
 /**
@@ -225,6 +229,8 @@ class IdeBridge(
     override fun onRunTargets(targets: List<RunTarget>) = listener.onRunTargets(targets)
     override fun onRunResponse(response: Message.RunResponse) = listener.onRunResponse(response)
     override fun onHostIdeState(message: Message) = listener.onHostIdeState(message)
+    override fun onForwardedPorts(ports: List<dev.opencollab.core.session.ForwardedPort>) = listener.onForwardedPorts(ports)
+    override fun onTunnelRefused(port: Int, reason: String) = listener.onTunnelRefused(port, reason)
 
     override fun onParticipantsChanged(participants: List<ParticipantInfo>) {
         this.participants.clear()

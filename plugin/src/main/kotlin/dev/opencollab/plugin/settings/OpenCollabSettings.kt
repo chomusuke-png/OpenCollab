@@ -58,6 +58,8 @@ class OpenCollabSettings : PersistentStateComponent<OpenCollabSettings.State> {
         var shareIdeState: Boolean = true
         /** While hosting, editors may ask to run terminal commands here (each one needs the host's approval). */
         var allowCommandRequests: Boolean = true
+        /** As a guest (an editor), open the ports the host shares on this computer's localhost. */
+        var openSharedPorts: Boolean = true
         /** While hosting, offer to add the guests who edited the committed files as co-authors. */
         var creditCoAuthors: Boolean = true
         /** While hosting, ask before anyone with an invitation joins. */

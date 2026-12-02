@@ -109,6 +109,10 @@ class OpenCollabConfigurable : BoundConfigurable(message("configurable.name")) {
                     checkBox(message("settings.credit.coauthors")).bindSelected(s::creditCoAuthors)
                         .comment(message("settings.credit.coauthors.comment"), MAX_LINE_LENGTH_WORD_WRAP)
                 }
+                row {
+                    checkBox(message("settings.open.ports")).bindSelected(s::openSharedPorts)
+                        .comment(message("settings.open.ports.comment"), MAX_LINE_LENGTH_WORD_WRAP)
+                }
             }
 
             group(message("settings.group.invitations")) {

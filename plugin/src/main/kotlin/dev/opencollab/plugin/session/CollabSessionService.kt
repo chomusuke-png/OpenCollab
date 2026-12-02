@@ -27,6 +27,10 @@ import dev.opencollab.core.protocol.Message
 import dev.opencollab.core.protocol.RunTarget
 import dev.opencollab.core.session.RunRefusal
 import dev.opencollab.core.session.RunRequestInfo
+import dev.opencollab.core.protocol.SharedPort
+import dev.opencollab.core.protocol.TunnelRefusal
+import dev.opencollab.plugin.ui.PanelNotice
+import dev.opencollab.core.session.ForwardedPort
 import java.util.concurrent.ConcurrentHashMap
 import dev.opencollab.core.protocol.FileMutation
 import dev.opencollab.core.protocol.ParticipantInfo
@@ -202,6 +206,51 @@ class CollabSessionService(private val project: Project) : Disposable {
     /** Guest: asks the host to add or remove a line breakpoint. */
     fun requestBreakpoint(path: String, line: Int, add: Boolean): Boolean =
         (mode as? Mode.Joined)?.client?.requestBreakpoint(path, line, add) ?: false
+
+    // ---- Shared ports ---------------------------------------------------------------------
+
+    /** Host: ports of this computer that editors may open on theirs. */
+    @Volatile var sharedPorts: List<SharedPort> = emptyList()
+        private set
+    /** Guest: the host's shared ports as opened on this computer. */
+    @Volatile var forwardedPorts: List<ForwardedPort> = emptyList()
+        private set
+    /** Guest: when each refused port was last reported, so a browser retrying does not flood the panel. */
+    private val portRefusals = ConcurrentHashMap<Int, Long>()
+
+    /** Host: lets editors open [port] of this computer (its localhost) on theirs. False if not hosting. */
+    fun sharePort(port: Int, name: String): Boolean {
+        val hosting = mode as? Mode.Hosting ?: return false
+        if (port !in 1..65535) return false
+        val shared = SharedPort(port, name.filterNot(Char::isISOControl).trim().take(dev.opencollab.core.protocol.MessageCodec.MAX_TITLE))
+        val updated = (sharedPorts.filterNot { it.port == port } + shared).sortedBy { it.port }
+        if (updated.size > dev.opencollab.core.protocol.MessageCodec.MAX_SHARED_PORTS) return false
+        sharedPorts = updated
+        hosting.session.setSharedPorts(updated)
+        appendLog(message("ports.log.shared", portLabel(shared.port, shared.name)))
+        return true
+    }
+
+    /** Host: editors can no longer open [port]; their open connections to it are closed. */
+    fun stopSharingPort(port: Int) {
+        val hosting = mode as? Mode.Hosting ?: return
+        val removed = sharedPorts.firstOrNull { it.port == port } ?: return
+        sharedPorts = sharedPorts - removed
+        hosting.session.setSharedPorts(sharedPorts)
+        appendLog(message("ports.log.unshared", portLabel(removed.port, removed.name)))
+    }
+
+    /** Guest: may open the host's ports here (an editor, the host and the settings allow it). */
+    val canOpenPorts: Boolean
+        get() = (mode as? Mode.Joined)?.client?.let { Features.PORTS in it.sharedFeatures && it.role.canEdit } ?: false
+
+    /** Guest: opens [port] (as opened on this computer) in the browser. */
+    fun openInBrowser(port: ForwardedPort) {
+        val local = port.localPort ?: return
+        com.intellij.ide.BrowserUtil.browse("http://localhost:$local/")
+    }
+
+    private fun portLabel(port: Int, name: String) = if (name.isBlank()) port.toString() else "$port ($name)"
 
     /** Lets helpers refresh the panel and write to the activity log. */
     internal fun changed() = fire()
@@ -467,7 +516,44 @@ class CollabSessionService(private val project: Project) : Disposable {
             appendLog(message("log.permissions.now", names.ifEmpty { message("permission.none") }))
             fire()
         }
+        override fun onForwardedPorts(ports: List<ForwardedPort>) {
+            if (mode !is Mode.Joined) return
+            val before = forwardedPorts.map { it.port }.toSet()
+            forwardedPorts = ports
+            for (p in ports) if (p.port !in before) announcePort(p)
+            fire()
+        }
+        override fun onTunnelRefused(port: Int, reason: String) {
+            if (mode !is Mode.Joined) return
+            val now = System.currentTimeMillis()
+            val last = portRefusals[port]
+            if (last != null && now - last < 30_000) return
+            portRefusals[port] = now
+            val local = forwardedPorts.firstOrNull { it.port == port }?.localPort ?: port
+            val text = when (reason) {
+                TunnelRefusal.UNREACHABLE -> message("ports.refused.unreachable", port.toString())
+                TunnelRefusal.TOO_MANY -> message("ports.refused.too.many", local.toString())
+                else -> message("ports.refused", local.toString())
+            }
+            appendLog(text)
+            PanelNotice.show(project, StringUtil.escapeXmlEntities(text), com.intellij.openapi.ui.MessageType.WARNING)
+        }
         override fun onLog(message: String) = appendLog(message)
+    }
+
+    /** Guest: says where a newly shared port of the host can be reached here, with a link to open it. */
+    private fun announcePort(p: ForwardedPort) {
+        val label = StringUtil.escapeXmlEntities(portLabel(p.port, p.name))
+        val local = p.localPort
+        if (local == null) {
+            appendLog(message("ports.cannot.open", portLabel(p.port, p.name)))
+            PanelNotice.show(project, message("ports.cannot.open", label), com.intellij.openapi.ui.MessageType.WARNING)
+            return
+        }
+        val text = if (local == p.port) message("ports.opened", label, local.toString()) else message("ports.opened.other", label, local.toString())
+        appendLog(text)
+        // Not masked like other notices: a port on localhost says nothing about where anyone is.
+        PanelNotice.show(project, "$text<br><a href=\"open\">${message("ports.open.browser")}</a>") { openInBrowser(p) }
     }
 
     // ---- Hosting ------------------------------------------------------------------------
@@ -482,6 +568,7 @@ class CollabSessionService(private val project: Project) : Disposable {
         routerStatus = null
         routerProblem = false
         routerEndpoint = null
+        sharedPorts = emptyList()
         status = message("status.starting")
         fire()
         ApplicationManager.getApplication().executeOnPooledThread {
@@ -511,6 +598,7 @@ class CollabSessionService(private val project: Project) : Disposable {
             if (s.shareConsoles) add(Features.TESTS)
             if (s.shareIdeState) addAll(listOf(Features.DEBUG, Features.VCS, Features.CODE_STYLE))
             if (s.allowCommandRequests) add(Features.COMMANDS)
+            add(Features.PORTS) // nothing is shared until the host picks a port
             add(Features.JOIN_APPROVAL)
             add(Features.PERMISSIONS)
         }
@@ -771,6 +859,7 @@ class CollabSessionService(private val project: Project) : Disposable {
             // that the host is considered gone and the guest leaves automatically.
             mirror, ReconnectPolicy(maxAttempts = 8), presenceIntervalMillis = settings.presenceIntervalMs.toLong(),
             clientId = OpenCollabSettings.getInstance().clientId(),
+            features = if (settings.openSharedPorts) Features.ALL else Features.ALL - Features.PORTS,
             commitEmail = settings.commitEmail.trim().takeIf { dev.opencollab.core.session.CoAuthor.isValidEmail(it) },
         )
         bridge.client = client
@@ -982,6 +1071,9 @@ class CollabSessionService(private val project: Project) : Disposable {
         typing.clear()
         runTargets = emptyList()
         runRequests.clear()
+        sharedPorts = emptyList()
+        forwardedPorts = emptyList()
+        portRefusals.clear()
         status = finalStatus ?: message("status.idle")
         fire()
     }

@@ -49,7 +49,7 @@ object Diagnostics {
             appendLine("  Port forwarding: ${onOff(s.portForwarding)}, public ${s.publicAddress.ifBlank { "-" }}, external port ${s.externalPort}")
             appendLine("  Relay: ${onOff(s.enableRelay)}, ${s.relayUrl.ifBlank { "-" }}, fingerprint ${if (s.relayFingerprint.isBlank()) "not set" else "set"}")
             appendLine("  Join approval ${onOff(s.approveJoins)}, invitations expire after ${s.inviteExpiryMinutes} min, single use ${onOff(s.singleUseInvites)}")
-            appendLine("  Share consoles ${onOff(s.shareConsoles)}, IDE state ${onOff(s.shareIdeState)}, command requests ${onOff(s.allowCommandRequests)}, max file ${s.maxFileSizeMb} MB")
+            appendLine("  Share consoles ${onOff(s.shareConsoles)}, IDE state ${onOff(s.shareIdeState)}, command requests ${onOff(s.allowCommandRequests)}, open shared ports ${onOff(s.openSharedPorts)}, max file ${s.maxFileSizeMb} MB")
             appendLine("  Build files read-only ${onOff(s.protectBuildFiles)}, hide passwords and tokens ${onOff(s.hideSecrets)}, debugger values ${onOff(s.shareDebugValues)}")
             appendLine()
             val log = service.log().takeLast(LOG_LINES)

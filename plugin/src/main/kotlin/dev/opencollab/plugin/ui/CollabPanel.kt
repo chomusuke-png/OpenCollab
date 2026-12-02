@@ -80,6 +80,7 @@ class CollabPanel(private val project: Project, parent: Disposable) : JPanel(Bor
     internal val bottomTabs = JBTabbedPane() // internal: checked by CollabPanelTest
     private val chatPanel = ChatPanel(service)
     private val hostPanel = HostIdePanel(service)
+    private val portsPanel = PortsPanel(project, service)
 
     // ---- Welcome (no session) ----------------------------------------------------------
     private val lastStatus = JBLabel().apply { foreground = UIUtil.getContextHelpForeground() }
@@ -166,6 +167,7 @@ class CollabPanel(private val project: Project, parent: Disposable) : JPanel(Bor
         bottomTabs.addTab(message("panel.chat.title"), chatPanel)
         bottomTabs.addTab(message("panel.activity.title"), activity)
         bottomTabs.addTab(message("panel.host.title"), hostPanel)
+        bottomTabs.addTab(message("panel.ports.title"), portsPanel)
         bottomTabs.addChangeListener { chatPanel.selected = bottomTabs.selectedComponent === chatPanel }
 
         idleView.add(welcome, BorderLayout.NORTH)
@@ -452,6 +454,7 @@ class CollabPanel(private val project: Project, parent: Disposable) : JPanel(Bor
         runOnHostButton.isVisible = mode is Mode.Joined
         runOnHostButton.isEnabled = guestEditor && ((service.canRequestRuns && service.runTargets.isNotEmpty()) || service.canRequestCommands)
         hostPanel.refresh()
+        portsPanel.refresh()
         runOnHostButton.toolTipText = if (mode is Mode.Joined && !guestEditor) message("console.viewer") else null
         leaveButton.isEnabled = mode is Mode.Hosting || mode is Mode.Joined
         leaveButton.text = message(if (hosting != null) "panel.end.session" else "panel.leave")

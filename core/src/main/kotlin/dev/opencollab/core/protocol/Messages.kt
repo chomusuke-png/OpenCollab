@@ -34,8 +34,13 @@ object Features {
     const val JOIN_APPROVAL = "joinApproval"
     /** Per-participant permissions ([ParticipantInfo.permissions], [Message.PermissionsChanged]). */
     const val PERMISSIONS = "permissions"
+    /**
+     * TCP ports of the host's computer that editors open on their own computer ([Message.SharedPorts],
+     * [Message.TunnelOpen] and the other tunnel messages), e.g. a web server the host runs.
+     */
+    const val PORTS = "ports"
 
-    val ALL = listOf(TESTS, DEBUG, VCS, COMMANDS, CODE_STYLE, JOIN_APPROVAL, PERMISSIONS)
+    val ALL = listOf(TESTS, DEBUG, VCS, COMMANDS, CODE_STYLE, JOIN_APPROVAL, PERMISSIONS, PORTS)
 }
 
 /**
@@ -167,6 +172,21 @@ data class VcsChange(val path: String, val status: String) {
         const val UNVERSIONED = "unversioned"
         val ALL = setOf(ADDED, MODIFIED, DELETED, MOVED, UNVERSIONED)
     }
+}
+
+/** A TCP port of the host's computer (on its loopback interface) that editors may connect to; [name] may be empty. */
+@Serializable
+data class SharedPort(val port: Int, val name: String = "")
+
+/** Reasons in [Message.TunnelOpened]; guests show them in their own language. */
+object TunnelRefusal {
+    /** The port is not (or no longer) shared. */
+    const val NOT_SHARED = "not-shared"
+    /** Only editors may use shared ports. */
+    const val NOT_ALLOWED = "not-allowed"
+    const val TOO_MANY = "too-many"
+    /** Nothing answers on the host's port (the program is not running). */
+    const val UNREACHABLE = "unreachable"
 }
 
 @Serializable
@@ -478,4 +498,35 @@ sealed class Message {
     /** Host → guests ([Features.CODE_STYLE]): the host's code style settings (IntelliJ XML). */
     @Serializable @SerialName("codeStyle")
     data class CodeStyle(val xml: String) : Message()
+
+    // ---- Shared ports ([Features.PORTS]) ----------------------------------------------------
+    /** Host → guests: the ports guests may open; replaces the previous list. */
+    @Serializable @SerialName("sharedPorts")
+    data class SharedPorts(val ports: List<SharedPort>) : Message()
+
+    /**
+     * Editor → host: a program on the editor's computer connected to its end of shared [port]; the
+     * host connects to that port on its own loopback interface. [tunnelId] is chosen by the editor.
+     */
+    @Serializable @SerialName("tunnelOpen")
+    data class TunnelOpen(val tunnelId: String, val port: Int) : Message()
+
+    /** Host → editor: the answer to [TunnelOpen]; data may flow only after [ok]. [reason] is a [TunnelRefusal]. */
+    @Serializable @SerialName("tunnelOpened")
+    data class TunnelOpened(val tunnelId: String, val ok: Boolean, val reason: String? = null) : Message()
+
+    /** Either way: bytes of a tunnel, in order. The receiver acknowledges them with [TunnelAck]. */
+    @Serializable @SerialName("tunnelData")
+    data class TunnelData(val tunnelId: String, val dataBase64: String) : Message()
+
+    /** Flow control: total bytes of the tunnel the receiver has written to its socket so far. */
+    @Serializable @SerialName("tunnelAck")
+    data class TunnelAck(val tunnelId: String, val bytes: Long) : Message()
+
+    /**
+     * Either way: [eof] true means the sender has nothing more to send (its program closed its
+     * side) but still reads; false closes the whole tunnel at once (an error or a reset).
+     */
+    @Serializable @SerialName("tunnelClose")
+    data class TunnelClose(val tunnelId: String, val eof: Boolean = false) : Message()
 }

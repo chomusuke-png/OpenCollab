@@ -77,6 +77,15 @@ interface ClientHandler {
      */
     fun onHostIdeState(message: Message) {}
 
+    /**
+     * The host's shared ports as opened on this computer ([Features.PORTS]); called when the list
+     * changes (any thread).
+     */
+    fun onForwardedPorts(ports: List<ForwardedPort>) {}
+
+    /** The host refused a connection to shared [port]; [reason] is a [dev.opencollab.core.protocol.TunnelRefusal]. */
+    fun onTunnelRefused(port: Int, reason: String) {}
+
     /** Mirror files changed on disk (I/O thread). [initial] is true for the join snapshot. */
     fun onFilesChanged(paths: Collection<String>, initial: Boolean) {}
     fun onFileRequestFailed(mutation: FileMutation, error: String) {}
@@ -152,6 +161,17 @@ class CollabClient(
     private val openPaths = ConcurrentHashMap.newKeySet<String>()
 
     private val presence = PresenceThrottler<Message.Presence>(presenceIntervalMillis, scheduler) { send(it) }
+
+    /** Guests: the host's shared ports, opened on this computer. The host's own bridge has none. */
+    private val ports: PortForwarder? = if (mirror == null) null else PortForwarder(
+        send = { m -> val c = connection; if (welcomed && c != null) { c.send(MessageCodec.encode(m)); true } else false },
+        allowed = { role.canEdit && Features.PORTS in sharedFeatures },
+        onChanged = { handler.onForwardedPorts(it) },
+        onRefused = { port, reason -> handler.onTunnelRefused(port, reason) },
+    )
+
+    /** The host's shared ports as opened on this computer (empty for the host's own bridge). */
+    fun forwardedPorts(): List<ForwardedPort> = ports?.ports().orEmpty()
 
     /**
      * Carets received since the last document message, newest per participant, drawn in one
@@ -351,6 +371,7 @@ class CollabClient(
     override fun close() {
         userClosed = true
         presence.close()
+        ports?.close()
         connection?.close("participant left")
         inbound.execute {
             mirror?.let { runCatching { it.saveState() } }
@@ -389,6 +410,7 @@ class CollabClient(
         connection = null
         needsResume = true // before welcomed: no edit may slip out between reconnecting and catching up
         welcomed = false
+        ports?.disconnected()
         receivedPerRequest.clear()
         restoredPaths.clear()
         mirror?.discardPartials()
@@ -438,6 +460,7 @@ class CollabClient(
             }
             is Message.SessionEnded -> {
                 userClosed = true
+                ports?.close()
                 connection?.close("ended")
                 mirror?.let { runCatching { it.saveState() } }
                 setState(ClientState.DISCONNECTED, m.reason)
@@ -458,6 +481,7 @@ class CollabClient(
                 if (m.participantId == participantId) {
                     role = m.role
                     handler.onRoleChanged(m.role)
+                    ports?.reconcile() // viewers do not open shared ports
                 }
                 handler.onParticipantsChanged(participants())
             }
@@ -485,6 +509,8 @@ class CollabClient(
             is Message.ConsoleTests, is Message.DebugState, is Message.Breakpoints, is Message.VcsStatus,
             is Message.CodeStyle,
             -> handler.onHostIdeState(m)
+            is Message.SharedPorts -> ports?.update(m.ports)
+            is Message.TunnelOpened, is Message.TunnelData, is Message.TunnelAck, is Message.TunnelClose -> ports?.receive(m)
 
             is Message.Manifest -> onManifest(m)
             is Message.FileChunk -> onFileChunk(m)
@@ -520,7 +546,9 @@ class CollabClient(
         role = w.role
         resumeKey = w.resumeKey
         sharingRules = w.sharing.toRules()
+        val hadPorts = Features.PORTS in sharedFeatures
         sharedFeatures = w.features.toSet() intersect features.toSet()
+        if (hadPorts && Features.PORTS !in sharedFeatures) ports?.update(emptyList())
         synchronized(participants) {
             participants.clear()
             w.participants.forEach { participants[it.id] = it }

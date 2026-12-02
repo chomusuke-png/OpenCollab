@@ -59,6 +59,11 @@ class FakeIde(name: String) : ClientHandler {
     override fun onRunResponse(response: Message.RunResponse) { runResponses += response }
     val hostIdeStates = CopyOnWriteArrayList<Message>()
     override fun onHostIdeState(message: Message) { hostIdeStates += message }
+    @Volatile var forwardedPorts: List<ForwardedPort> = emptyList()
+    override fun onForwardedPorts(ports: List<ForwardedPort>) { forwardedPorts = ports }
+    /** Port and reason of each refused connection. */
+    val tunnelRefusals = CopyOnWriteArrayList<Pair<Int, String>>()
+    override fun onTunnelRefused(port: Int, reason: String) { tunnelRefusals += port to reason }
 
     override fun onStateChanged(state: ClientState, detail: String) { states += state; stateDetails += detail }
     override fun applyRemoteEdit(path: String, op: TextOperation) { texts[path] = op.apply(texts.getValue(path)) }

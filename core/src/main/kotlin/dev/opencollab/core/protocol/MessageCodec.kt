@@ -51,6 +51,11 @@ object MessageCodec {
     const val MAX_VCS_CHANGES = 5_000
     const val MAX_COMMAND_CHARS = 1_000
     const val MAX_CODE_STYLE_CHARS = 512 * 1024
+    const val MAX_SHARED_PORTS = 32
+    /** Bytes read from a tunnel's socket and sent in one [Message.TunnelData]. */
+    const val TUNNEL_CHUNK_BYTES = 32 * 1024
+    /** Unacknowledged bytes a tunnel end may have in flight (flow control). */
+    const val TUNNEL_WINDOW_BYTES = 512L * 1024
 
     private val json = Json {
         classDiscriminator = "t"
@@ -211,6 +216,18 @@ object MessageCodec {
                 check(m.command.none { it.isISOControl() }, "Invalid command")
             }
             is Message.CodeStyle -> check(m.xml.length <= MAX_CODE_STYLE_CHARS, "Code style too large")
+            is Message.SharedPorts -> {
+                check(m.ports.size <= MAX_SHARED_PORTS, "Too many shared ports")
+                m.ports.forEach { port(it.port); if (it.name.isNotEmpty()) title(it.name) }
+            }
+            is Message.TunnelOpen -> { id(m.tunnelId); port(m.port) }
+            is Message.TunnelOpened -> { id(m.tunnelId); m.reason?.let(::id) }
+            is Message.TunnelData -> {
+                id(m.tunnelId)
+                check(m.dataBase64.isNotEmpty() && m.dataBase64.length <= base64Length(TUNNEL_CHUNK_BYTES), "Invalid tunnel data")
+            }
+            is Message.TunnelAck -> { id(m.tunnelId); check(m.bytes >= 0, "Invalid acknowledgement") }
+            is Message.TunnelClose -> id(m.tunnelId)
             else -> Unit
         }
     }
@@ -252,6 +269,8 @@ object MessageCodec {
     /** Console titles, run target names and refusal reasons: one bounded line. */
     private fun title(value: String) =
         check(value.isNotBlank() && value.length <= MAX_TITLE && value.none { it.isISOControl() }, "Invalid title")
+
+    private fun port(value: Int) = check(value in 1..65535, "Invalid port")
 
     private fun id(value: String) =
         check(value.isNotEmpty() && value.length <= MAX_ID && value.none { it.isISOControl() }, "Invalid identifier")

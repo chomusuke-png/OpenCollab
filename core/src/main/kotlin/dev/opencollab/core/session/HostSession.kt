@@ -23,6 +23,8 @@ import dev.opencollab.core.protocol.ParticipantInfo
 import dev.opencollab.core.protocol.Permission
 import dev.opencollab.core.protocol.ProtocolException
 import dev.opencollab.core.protocol.Role
+import dev.opencollab.core.protocol.SharedPort
+import dev.opencollab.core.protocol.TunnelRefusal
 import dev.opencollab.core.transport.Connection
 import dev.opencollab.core.transport.ConnectionListener
 import dev.opencollab.core.util.Cancellable
@@ -140,6 +142,10 @@ data class HostConfig(
     val inviteTtlMillis: Long = 0,
     /** Optional [Features] this host offers (announced in Welcome, used only with guests announcing them too). */
     val features: Set<String> = Features.ALL.toSet(),
+    /** Connections one participant may have open through shared ports at the same time. */
+    val maxTunnelsPerParticipant: Int = 64,
+    /** Connects to a shared port of this computer; tests replace it. */
+    val tunnelConnector: (port: Int) -> java.net.Socket = { connectLoopback(it) },
 )
 
 /** "Is typing" updates relayed per participant per second (clients send far fewer). */
@@ -205,12 +211,19 @@ class HostSession(
         var rttMillis: Int? = null
         /** Features both this participant and the host support. */
         var features: Set<String> = emptySet()
+        /** Connections through shared ports, by the participant's tunnel id (session thread). */
+        val tunnels = HashMap<String, HostTunnel>()
         val role: Role get() = info?.role ?: Role.VIEWER
         val id: String get() = info?.id ?: "?"
 
         fun send(m: Message) {
             if (open) connection.send(MessageCodec.encode(m))
         }
+    }
+
+    /** A connection to a shared [port]; [pipe] is set once the host's program accepted it. */
+    private class HostTunnel(val port: Int) {
+        var pipe: TunnelPipe? = null
     }
 
     /** The role and permissions the host gave someone, kept for the session by [identityOf] keys. */
@@ -267,6 +280,8 @@ class HostSession(
     private val consoles = LinkedHashMap<String, ConsoleLog>()
     /** Latest host IDE state per message type (debugger, breakpoints, VCS, code style), for newcomers. */
     private val ideState = LinkedHashMap<Class<out Message>, Message>()
+    /** Ports of this computer editors may connect to ([Features.PORTS]). */
+    private var sharedPorts: List<SharedPort> = emptyList()
     @Volatile private var closed = false
     private val startedAt = scheduler.nowMillis()
 
@@ -378,6 +393,7 @@ class HostSession(
                 if (closed) return@execute
                 closed = true
                 for (peer in peers.values.toList()) {
+                    closeTunnels(peer, tellPeer = false)
                     peer.send(Message.SessionEnded("Host ended the session"))
                     peer.open = false
                     peer.connection.close("session ended")
@@ -591,6 +607,18 @@ class HostSession(
             is Message.RunRequest -> runRequest(peer, m)
             is Message.CommandRequest -> commandRequest(peer, m)
             is Message.BreakpointRequest -> breakpointRequest(peer, m)
+            is Message.TunnelOpen -> tunnelOpen(peer, m)
+            is Message.TunnelData -> {
+                val tunnel = peer.tunnels[m.tunnelId] ?: return
+                // Data before the host's program accepted the connection: the guest broke the protocol.
+                val pipe = tunnel.pipe ?: return closeTunnel(peer, m.tunnelId, tellPeer = true)
+                pipe.receive(MessageCodec.decodeBase64(m.dataBase64))
+            }
+            is Message.TunnelAck -> peer.tunnels[m.tunnelId]?.pipe?.ack(m.bytes)
+            is Message.TunnelClose -> {
+                val pipe = peer.tunnels[m.tunnelId]?.pipe
+                if (m.eof && pipe != null) pipe.remoteEof() else closeTunnel(peer, m.tunnelId, tellPeer = false)
+            }
             else -> peer.send(Message.Error("protocol", "Unexpected message ${m::class.simpleName}"))
         }
     }
@@ -613,7 +641,10 @@ class HostSession(
         val updated = info.copy(role = role, permissions = Permission.defaultsFor(role).sorted())
         peer.info = updated
         remember(peer)
-        if (!role.canEdit) refusePendingRuns(peer, RunRefusal.VIEWER)
+        if (!role.canEdit) {
+            refusePendingRuns(peer, RunRefusal.VIEWER)
+            closeTunnels(peer, tellPeer = true)
+        }
         broadcast(Message.RoleChanged(participantId, role))
         broadcastPermissions(updated)
         listener.onLog("${info.displayName} is now $role")
@@ -1096,8 +1127,83 @@ class HostSession(
         is Message.DebugState, is Message.Breakpoints -> Features.DEBUG
         is Message.VcsStatus -> Features.VCS
         is Message.CodeStyle -> Features.CODE_STYLE
+        is Message.SharedPorts -> Features.PORTS
         else -> null
     }
+
+    // ---- Shared ports (programs of editors → programs of the host) -----------------------
+
+    /**
+     * Ports of this computer editors may open on theirs ([Features.PORTS]); replaces the previous
+     * list. Connections to ports no longer shared are closed. Thread-safe.
+     */
+    fun setSharedPorts(ports: List<SharedPort>) = exec.execute {
+        if (closed) return@execute
+        sharedPorts = ports.filter { it.port in 1..65535 }.distinctBy { it.port }.take(MessageCodec.MAX_SHARED_PORTS)
+            .map { it.copy(name = it.name.filterNot(Char::isISOControl).trim().take(MessageCodec.MAX_TITLE)) }
+        val open = sharedPorts.map { it.port }.toSet()
+        for (peer in peers.values) {
+            peer.tunnels.filterValues { it.port !in open }.keys.forEach { closeTunnel(peer, it, tellPeer = true) }
+        }
+        val m = Message.SharedPorts(sharedPorts)
+        if (ideState[m::class.java] == m) return@execute
+        ideState[m::class.java] = m
+        broadcastToGuests(m)
+    }
+
+    /** Connections open through shared ports (tests, diagnostics). */
+    fun openTunnels(): Int = query { peers.values.sumOf { it.tunnels.size } }
+
+    /**
+     * A program on an editor's computer connected to a shared port there: connect to the same port
+     * here, on the loopback interface only. Viewers may not: a program may change what it serves.
+     */
+    private fun tunnelOpen(peer: Peer, m: Message.TunnelOpen) {
+        fun refuse(reason: String) = peer.send(Message.TunnelOpened(m.tunnelId, false, reason))
+        when {
+            Features.PORTS !in peer.features || sharedPorts.none { it.port == m.port } -> return refuse(TunnelRefusal.NOT_SHARED)
+            peer.role == Role.HOST || !peer.role.canEdit -> return refuse(TunnelRefusal.NOT_ALLOWED)
+            m.tunnelId in peer.tunnels -> return closeTunnel(peer, m.tunnelId, tellPeer = true)
+            peer.tunnels.size >= config.maxTunnelsPerParticipant -> return refuse(TunnelRefusal.TOO_MANY)
+        }
+        val tunnel = HostTunnel(m.port)
+        peer.tunnels[m.tunnelId] = tunnel
+        val connect = Runnable {
+            val socket = try { config.tunnelConnector(m.port) } catch (e: Exception) { null }
+            exec.execute {
+                if (peer.tunnels[m.tunnelId] !== tunnel || !peer.open || closed) {
+                    socket?.let { runCatching { it.close() } } // closed meanwhile
+                    return@execute
+                }
+                if (socket == null) {
+                    peer.tunnels.remove(m.tunnelId)
+                    refuse(TunnelRefusal.UNREACHABLE)
+                    return@execute
+                }
+                val pipe = TunnelPipe(
+                    m.tunnelId, socket,
+                    send = { msg -> if (peer.open && !closed) peer.connection.send(MessageCodec.encode(msg)) },
+                    onClosed = { exec.execute { if (peer.tunnels[m.tunnelId] === tunnel) peer.tunnels.remove(m.tunnelId) } },
+                )
+                tunnel.pipe = pipe
+                peer.send(Message.TunnelOpened(m.tunnelId, true))
+                pipe.start()
+            }
+        }
+        try {
+            transferPool.execute(connect)
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            peer.tunnels.remove(m.tunnelId) // the session is closing
+        }
+    }
+
+    private fun closeTunnel(peer: Peer, tunnelId: String, tellPeer: Boolean) {
+        val tunnel = peer.tunnels.remove(tunnelId) ?: return
+        val pipe = tunnel.pipe
+        if (pipe != null) pipe.close(tellPeer) else if (tellPeer) peer.send(Message.TunnelClose(tunnelId))
+    }
+
+    private fun closeTunnels(peer: Peer, tellPeer: Boolean) = peer.tunnels.keys.toList().forEach { closeTunnel(peer, it, tellPeer) }
 
     // ---- Run requests (guest → host) -------------------------------------------------
 
@@ -1248,6 +1354,7 @@ class HostSession(
             listener.onJoinRequestClosed(it.requestId) // they gave up waiting
         }
         peer.presenceFlush?.cancel()
+        closeTunnels(peer, tellPeer = false)
         peer.transfers.values.forEach { it.cancel() }
         peer.queuedTransfers.clear()
         // Their unanswered run requests can no longer be granted.
